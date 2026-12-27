@@ -175,7 +175,7 @@ describe "connection session + rejection" do
       HTTP::Request.new("GET", "/cable"), response)
     cookies = ActionController::Cookies.new(ctx)
     cookies.signed.set(ActionController::Session::KEY,
-      {"warden.user.user.key" => "[[7],\"salt\""})
+      {"warden.user.user.key" => "[[7],\"salt\""} of String => ActiveSupport::MessageVerifier::MetadataScalar)
 
     wire = response.headers.get("Set-Cookie").join
       .split("\n").find(&.starts_with?("crails_session=")).not_nil!

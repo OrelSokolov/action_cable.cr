@@ -1,0 +1,69 @@
+# Full spec suite per OS. Requires a PostgreSQL (superuser via
+# AC_TEST_URL / PUBSUB_ADMIN_URL / PUBSUB_DB_URL, database
+# crails_ac_test with the rooms table from db/schema.yml) and a local
+# Redis (REDIS_URL_TEST); pubsub parts skip when absent.
+#
+# Windows is not in the matrix: Crystal has no official Windows
+# builds (the port is still experimental), so the shard cannot be
+# compiled on a windows-latest runner.
+
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  spec-linux:
+    name: crystal spec (ubuntu-latest)
+    runs-on: ubuntu-latest
+    env:
+      AC_TEST_URL: postgres://runner@/crails_ac_test?host=/var/run/postgresql
+      PUBSUB_ADMIN_URL: postgres://runner@/postgres?host=/var/run/postgresql
+      PUBSUB_DB_URL: postgres://runner@/crails_pubsub_spec?host=/var/run/postgresql
+      REDIS_URL_TEST: redis://127.0.0.1:6379/15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: crystal-lang/install-crystal@v7
+        with:
+          crystal: latest
+      - name: Set up PostgreSQL and Redis
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql redis-server redis-tools
+          sudo -u postgres createuser -s "$USER"
+      - name: Set up test database
+        run: |
+          psql "$PUBSUB_ADMIN_URL" -c "CREATE DATABASE crails_ac_test"
+          psql "$AC_TEST_URL" -c "CREATE TABLE rooms (id bigserial PRIMARY KEY, name varchar)"
+      - run: shards install
+      - run: crystal spec --error-trace
+
+  spec-macos:
+    name: crystal spec (macos-latest)
+    runs-on: macos-latest
+    env:
+      AC_TEST_URL: postgres://runner@localhost:5432/crails_ac_test
+      PUBSUB_ADMIN_URL: postgres://runner@localhost:5432/postgres
+      PUBSUB_DB_URL: postgres://runner@localhost:5432/crails_pubsub_spec
+      REDIS_URL_TEST: redis://127.0.0.1:6379/15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: crystal-lang/install-crystal@v7
+        with:
+          crystal: latest
+      - name: Set up PostgreSQL and Redis
+        run: |
+          brew install postgresql redis
+          brew services start postgresql
+          brew services start redis
+          for i in $(seq 1 30); do pg_isready -q && break; sleep 1; done
+          pg_isready
+      - name: Set up test database
+        run: |
+          psql "$PUBSUB_ADMIN_URL" -c "CREATE DATABASE crails_ac_test"
+          psql "$AC_TEST_URL" -c "CREATE TABLE rooms (id bigserial PRIMARY KEY, name varchar)"
+      - run: shards install
+      - run: crystal spec --error-trace

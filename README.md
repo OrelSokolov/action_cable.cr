@@ -1,5 +1,7 @@
 # action_cable.cr
 
+[![CI](https://github.com/OrelSokolov/action_cable.cr/actions/workflows/ci.yml/badge.svg)](https://github.com/OrelSokolov/action_cable.cr/actions/workflows/ci.yml)
+
 A 1:1 Crystal port of **actioncable 8.1.4** (Rails' Action Cable) under
 the same `ActionCable` namespace. WebSocket layer is fiber-per-connection
 on top of the Crystal stdlib `HTTP::WebSocket` (no nio4r + thread pool),
