@@ -236,6 +236,11 @@ module ActionCable
             break
           end
         end
+      rescue ex : ::Channel::ClosedError
+        # stop_periodic_timers closes the stop channel; a fiber parked in
+        # the select above then gets ClosedError from `receive` rather than
+        # a value (timing-dependent — surfaced by the Windows scheduler).
+        nil
       end
 
       private def stop_periodic_timers : Nil

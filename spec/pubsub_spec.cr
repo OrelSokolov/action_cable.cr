@@ -19,14 +19,14 @@ PUBSUB_EXPECTED = begin
   hash
 end
 
-# Process.run rather than backticks: the `2>/dev/null` redirection is
-# POSIX-only and breaks the probe under cmd.exe on Windows. stderr is
-# closed by default, stdout is captured through an IO::Memory.
+# Probed through the same client the adapter uses: a redis-cli subprocess
+# would depend on PATH shims and shell redirections that differ per OS.
 REDIS_OK = begin
   url = ENV.fetch("REDIS_URL_TEST", "redis://127.0.0.1:6379/15")
-  io = IO::Memory.new
-  status = Process.run("redis-cli", ["-u", url, "ping"], output: io)
-  status.success? && io.to_s.strip == "PONG"
+  client = ::Redis::Client.new(URI.parse(url))
+  ok = client.ping == "PONG"
+  client.close
+  ok
 rescue ex
   false
 end
@@ -126,9 +126,9 @@ if REDIS_OK
       url: ENV.fetch("REDIS_URL_TEST", "redis://127.0.0.1:6379/15"))
   })
 else
-  it "redis pubsub adapter (requires redis-server)" do
-    pending "redis-server not available"
-  end
+  # Top-level `pending`: nesting it inside an `it` block is an error
+  # ("Can't nest `it` or `pending`") — this branch had never run before.
+  pending "redis pubsub adapter (requires redis-server)"
 end
 
 if PG_PUBSUB_OK
@@ -137,7 +137,5 @@ if PG_PUBSUB_OK
       ENV.fetch("PUBSUB_DB_URL", "postgres:///crails_pubsub_spec"))
   })
 else
-  it "pg pubsub adapter (requires PostgreSQL)" do
-    pending "PostgreSQL not available"
-  end
+  pending "pg pubsub adapter (requires PostgreSQL)"
 end
