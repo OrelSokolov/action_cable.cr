@@ -26,7 +26,7 @@ jobs:
       REDIS_URL_TEST: redis://127.0.0.1:6379/15
     steps:
       - uses: actions/checkout@v4
-      - uses: crystal-lang/install-crystal@v7
+      - uses: crystal-lang/install-crystal@v1
         with:
           crystal: latest
       - name: Set up PostgreSQL and Redis
@@ -51,7 +51,7 @@ jobs:
       REDIS_URL_TEST: redis://127.0.0.1:6379/15
     steps:
       - uses: actions/checkout@v4
-      - uses: crystal-lang/install-crystal@v7
+      - uses: crystal-lang/install-crystal@v1
         with:
           crystal: latest
       - name: Set up PostgreSQL and Redis
