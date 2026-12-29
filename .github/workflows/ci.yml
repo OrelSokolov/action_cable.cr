@@ -144,13 +144,18 @@ jobs:
           "LIB=$lib;$env:LIB" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "PATH=$bin;$env:PATH" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      # Explicit flags rather than the connection URI: with a URI as the
+      # first positional argument Windows psql does not honour -c and
+      # reports the SQL as an "extra command-line argument" (seen in CI).
+      # Same form as the sibling shards' Windows jobs.
       - name: Set up test database
         shell: pwsh
         run: |
-          $psql = "C:\Program Files\PostgreSQL\16\bin\psql.exe"
-          & $psql "$env:PUBSUB_ADMIN_URL" -c "CREATE DATABASE crails_ac_test"
-          if ($LASTEXITCODE -ne 0) { throw "CREATE DATABASE failed" }
-          & $psql "$env:AC_TEST_URL" -c "CREATE TABLE rooms (id bigserial PRIMARY KEY, name varchar)"
+          $pg = "C:\Program Files\PostgreSQL\16\bin"
+          $env:PGPASSWORD = 'postgres'
+          & "$pg\createdb.exe" -U postgres -h localhost crails_ac_test
+          if ($LASTEXITCODE -ne 0) { throw "createdb failed" }
+          & "$pg\psql.exe" -U postgres -h localhost -d crails_ac_test -c "CREATE TABLE rooms (id bigserial PRIMARY KEY, name varchar)"
           if ($LASTEXITCODE -ne 0) { throw "CREATE TABLE failed" }
       - run: shards install
       - run: crystal spec --error-trace
