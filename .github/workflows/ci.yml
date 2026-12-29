@@ -3,9 +3,10 @@
 # crails_ac_test with the rooms table from db/schema.yml) and a local
 # Redis (REDIS_URL_TEST); pubsub parts skip when absent.
 #
-# Windows is not in the matrix: Crystal has no official Windows
-# builds (the port is still experimental), so the shard cannot be
-# compiled on a windows-latest runner.
+# Linux/macOS connect over the unix socket as the runner user. Windows
+# has no unix sockets, so it talks TCP to the chocolatey PostgreSQL
+# (postgres/postgres); active_record_cr links sqlite3, which on Windows
+# is taken from the preinstalled vcpkg.
 
 name: CI
 
@@ -33,6 +34,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql redis-server redis-tools
+          # apt on the runner image does not auto-start daemons (policy-rc.d),
+          # so start them explicitly and wait for PostgreSQL to accept connections.
+          sudo systemctl start postgresql redis-server
+          for i in $(seq 1 30); do pg_isready -q && break; sleep 1; done
+          pg_isready
           sudo -u postgres createuser -s "$USER"
       - name: Set up test database
         run: |
@@ -65,5 +71,86 @@ jobs:
         run: |
           psql "$PUBSUB_ADMIN_URL" -c "CREATE DATABASE crails_ac_test"
           psql "$AC_TEST_URL" -c "CREATE TABLE rooms (id bigserial PRIMARY KEY, name varchar)"
+      - run: shards install
+      - run: crystal spec --error-trace
+
+  spec-windows:
+    name: crystal spec (windows-latest)
+    runs-on: windows-latest
+    env:
+      AC_TEST_URL: postgres://postgres:postgres@localhost:5432/crails_ac_test
+      PUBSUB_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres
+      PUBSUB_DB_URL: postgres://postgres:postgres@localhost:5432/crails_pubsub_spec
+      REDIS_URL_TEST: redis://127.0.0.1:6379/15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: latest
+
+      # choco installs PostgreSQL 16 with the service auto-started on
+      # localhost:5432 (superuser postgres / password postgres).
+      - name: Set up PostgreSQL
+        shell: pwsh
+        run: |
+          choco install postgresql16 --yes --no-progress --params '/Password:postgres'
+          $pg = "C:\Program Files\PostgreSQL\16\bin"
+          $ready = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            & "$pg\pg_isready" -h localhost -p 5432; if ($LASTEXITCODE -eq 0) { $ready = $true; break }
+            Start-Sleep -Seconds 2
+          }
+          if (-not $ready) { throw "PostgreSQL did not come up" }
+
+      # The chocolatey redis package ships redis-server/redis-cli (MSYS
+      # build) with PATH shims but no service: start the server binary
+      # directly as a background process.
+      - name: Set up Redis
+        shell: pwsh
+        run: |
+          choco install redis --yes --no-progress
+          $redis = "C:\ProgramData\chocolatey\lib\redis\tools"
+          Set-Content -Path "$env:RUNNER_TEMP\redis.conf" -Value "port 6379`nbind 127.0.0.1`nsave `"`"`nappendonly no"
+          # MSYS path translation mangles Windows-style config paths
+          # (/cygdrive/d/.../D:\...), so run from RUNNER_TEMP with a
+          # relative conf name.
+          $proc = Start-Process -FilePath "$redis\redis-server.exe" -ArgumentList "redis.conf" -WorkingDirectory $env:RUNNER_TEMP -WindowStyle Hidden -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP\redis-out.log" -RedirectStandardError "$env:RUNNER_TEMP\redis-err.log"
+          $ready = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            try {
+              $c = New-Object Net.Sockets.TcpClient("127.0.0.1", 6379)
+              $c.Close()
+              $ready = $true
+              break
+            } catch { Start-Sleep -Seconds 2 }
+          }
+          if (-not $ready) {
+            Write-Host "redis-server exited: $($proc.HasExited)$(if ($proc.HasExited) { ", exit code $($proc.ExitCode)" })"
+            Get-Content "$env:RUNNER_TEMP\redis-out.log", "$env:RUNNER_TEMP\redis-err.log" -ErrorAction SilentlyContinue
+            throw "Redis did not come up"
+          }
+          & "$redis\redis-cli.exe" ping
+
+      # active_record_cr links sqlite3 into every model-bearing binary.
+      # choco's sqlite ships no import library, so take sqlite3.lib (and
+      # the runtime DLL) from the preinstalled vcpkg: the compiler finds
+      # .lib files via LIB, the linked binary finds sqlite3.dll on PATH.
+      - name: Install sqlite3 for linking
+        shell: pwsh
+        run: |
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install sqlite3:x64-windows
+          $lib = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows\lib"
+          $bin = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows\bin"
+          "LIB=$lib;$env:LIB" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "PATH=$bin;$env:PATH" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Set up test database
+        shell: pwsh
+        run: |
+          $psql = "C:\Program Files\PostgreSQL\16\bin\psql.exe"
+          & $psql "$env:PUBSUB_ADMIN_URL" -c "CREATE DATABASE crails_ac_test"
+          if ($LASTEXITCODE -ne 0) { throw "CREATE DATABASE failed" }
+          & $psql "$env:AC_TEST_URL" -c "CREATE TABLE rooms (id bigserial PRIMARY KEY, name varchar)"
+          if ($LASTEXITCODE -ne 0) { throw "CREATE TABLE failed" }
       - run: shards install
       - run: crystal spec --error-trace

@@ -19,9 +19,14 @@ PUBSUB_EXPECTED = begin
   hash
 end
 
+# Process.run rather than backticks: the `2>/dev/null` redirection is
+# POSIX-only and breaks the probe under cmd.exe on Windows. stderr is
+# closed by default, stdout is captured through an IO::Memory.
 REDIS_OK = begin
-  `redis-cli -u #{ENV.fetch("REDIS_URL_TEST", "redis://127.0.0.1:6379/15")} ping 2>/dev/null` \
-    .strip == "PONG"
+  url = ENV.fetch("REDIS_URL_TEST", "redis://127.0.0.1:6379/15")
+  io = IO::Memory.new
+  status = Process.run("redis-cli", ["-u", url, "ping"], output: io)
+  status.success? && io.to_s.strip == "PONG"
 rescue ex
   false
 end
